@@ -1,0 +1,39 @@
+
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows EXE
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build EXE
+        run: gradle jpackage
+
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: NightShift-Babayki-Windows
+          path: build/jpackage/*.exe
+          if-no-files-found: error
