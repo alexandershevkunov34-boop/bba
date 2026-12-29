@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ночная смена — Online</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:18px;background:#090e14;color:#e8eef3;font:15px system-ui;display:grid;place-items:center;min-height:100vh}
+main{width:min(980px,100%)}h1{margin:0 0 5px;font-size:clamp(23px,4vw,35px)}p{color:#aab8c3;margin:5px 0 14px}
+.panel{background:#111a24;border:1px solid #354655;border-radius:14px;padding:12px}canvas{width:100%;height:auto;display:block;background:#101820;border-radius:8px;image-rendering:pixelated}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+input{background:#080e14;color:#fff;border:1px solid #52616c;border-radius:8px;padding:10px;width:210px}
+button{background:#40311c;color:#ffe0a2;border:1px solid #947443;padding:10px 14px;border-radius:8px;font-weight:700;cursor:pointer}
+.stat{padding:7px 10px;background:#0a1118;border:1px solid #2b3b48;border-radius:8px;color:#d4dee6}
+#status{color:#f1d49b;min-height:24px}.help{font-size:13px;line-height:1.6;color:#b4c1cb}
+</style></head><body><main>
+<h1>НОЧНАЯ СМЕНА: БАБАЙКИ — ONLINE</h1><p>Кооперативный хоррор для двух компьютеров. Создай комнату и отправь другу код.</p>
+<div class="panel">
+ <div class="row"><input id="server" placeholder="ws://адрес-сервера:3000" value="ws://localhost:3000"><button id="host">Создать комнату</button><input id="code" maxlength="5" placeholder="КОД"><button id="join">Войти</button><span class="stat" id="role">Не подключено</span></div>
+ <canvas id="game" width="960" height="540"></canvas>
+ <div class="row"><span class="stat" id="house">Дом: —</span><span class="stat" id="key">Ключ: —</span><span class="stat" id="monster">Бабайка: —</span></div>
+ <div id="status">Для хоста оставь ws://localhost:3000. Друг вводит публичный адрес компьютера-хоста.</div>
+</div>
+<p class="help"><b>Управление:</b> WASD — ходить, F — фонарь. Каждый игрок управляет только своим персонажем. Найдите ключ, посветите на бабайку и оба подойдите к выходу.</p>
+</main>
+<script>
+(()=>{
+const canvas=document.querySelector('#game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let ws=null,role=null,room=null,connected=false,state=null,lastSend=0;
+const held={};
+addEventListener('keydown',e=>{held[e.key.toLowerCase()]=true;if([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))e.preventDefault()});
+addEventListener('keyup',e=>held[e.key.toLowerCase()]=false);
+function say(s){$('status').textContent=s}
+function connect(kind,code=''){
+ if(ws)ws.close(); role=kind; room=code;
+ let addr=$('server').value.trim().replace(/^http:/,'ws:').replace(/^https:/,'wss:');
+ if(!/^wss?:\/\//.test(addr)){say('Адрес должен начинаться с ws:// или wss://');return}
+ ws=new WebSocket(addr);
+ ws.onopen=()=>ws.send(JSON.stringify({type:kind==='host'?'create':'join',code}));
+ ws.onmessage=e=>{
+  let m;try{m=JSON.parse(e.data)}catch{return}
+  if(m.type==='created'||m.type==='joined'){connected=true;room=m.code;$('code').value=room;$('role').textContent=(role==='host'?'Хост':'Игрок 2')+' · '+room;say('Подключено. '+(role==='host'?'Отправь другу адрес сервера и код комнаты.':'Ожидание начала игры…'))}
+  if(m.type==='start'){state=m.state;say('Друг подключился. Игра началась!')}
+  if(m.type==='state'){state=m.state}
+  if(m.type==='error')say(m.message);
+  if(m.type==='peer-left')say('Друг отключился.');
+ };
+ ws.onclose=()=>{connected=false;$('role').textContent='Отключено';say('Соединение закрыто.')};
+ ws.onerror=()=>say('Не удалось подключиться. Проверь адрес и доступность сервера.');
+}
+$('host').onclick=()=>connect('host');
+$('join').onclick=()=>{const c=$('code').value.trim().toUpperCase();if(c.length!==5){say('Введи пятизначный код комнаты.');return}connect('join',c)};
+function send(obj){if(ws&&ws.readyState===1)ws.send(JSON.stringify(obj))}
+function update(){if(connected&&state&&performance.now()-lastSend>35){lastSend=performance.now();send({type:'input',keys:{w:!!held.w,a:!!held.a,s:!!held.s,d:!!held.d,f:!!held.f}})}}
+function draw(){
+ ctx.clearRect(0,0,960,540);ctx.fillStyle='#111b23';ctx.fillRect(0,0,960,540);
+ for(let y=24;y<516;y+=48)for(let x=24;x<936;x+=48){ctx.fillStyle=((x+y)/48)%2?'#192832':'#1c2b34';ctx.fillRect(x,y,46,46)}
+ ctx.fillStyle='#080d13';ctx.fillRect(0,0,960,24);ctx.fillRect(0,516,960,24);ctx.fillRect(0,0,24,540);ctx.fillRect(936,0,24,540);
+ if(state){
+  for(const w of state.walls||[]){ctx.fillStyle='#53616a';ctx.fillRect(...w)}
+  ctx.fillStyle=state.key?'#b18a43':'#4c5155';ctx.fillRect(864,204,32,72);
+  if(!state.key){ctx.fillStyle='#f5cb5d';ctx.beginPath();ctx.arc(state.keyPos.x,state.keyPos.y,8,0,7);ctx.fill();ctx.fillRect(state.keyPos.x+3,state.keyPos.y-2,18,4)}
+  if(state.monster?.alive){ctx.fillStyle='#9573b4';ctx.beginPath();ctx.arc(state.monster.x,state.monster.y,20,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.fillRect(state.monster.x-9,state.monster.y-5,5,5);ctx.fillRect(state.monster.x+5,state.monster.y-5,5,5)}
+  state.players.forEach((p,i)=>{ctx.fillStyle=i?'#ffca70':'#62c8ff';ctx.beginPath();ctx.arc(p.x,p.y,14,0,7);ctx.fill();if(p.light){ctx.fillStyle='#ffe8a3';ctx.globalAlpha=.16;ctx.beginPath();ctx.arc(p.x,p.y,145,0,7);ctx.fill();ctx.globalAlpha=1}});
+  $('house').textContent='Дом: '+state.house+' / 3';$('key').textContent='Ключ: '+(state.key?'найден':'не найден');$('monster').textContent='Бабайка: '+(state.monster?.alive?'рядом':'прогнана');
+  if(state.done)say('Победа! Вы очистили все дома.');
+ }else{ctx.fillStyle='#d5e0e8';ctx.font='24px system-ui';ctx.textAlign='center';ctx.fillText('СОЗДАЙ КОМНАТУ И ПРИГЛАСИ ДРУГА',480,270);ctx.textAlign='left'}
+}
+function loop(){update();draw();requestAnimationFrame(loop)}loop();
+})();
+</script></body></html>
